@@ -1,0 +1,63 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import pandas as pd
+from sklearn.datasets import make_classification
+
+from models import fit_models
+from plot_model_comparison import plot_model_comparison
+
+
+class ModelTrainingTests(unittest.TestCase):
+    def test_fit_models_returns_estimators_that_predict(self):
+        features, labels = make_classification(
+            n_samples=120,
+            n_features=6,
+            n_informative=4,
+            random_state=7,
+        )
+
+        models = fit_models(pd.DataFrame(features), pd.Series(labels))
+
+        self.assertEqual(
+            set(models),
+            {"Logistic Regression", "Logistic Regression + PCA", "XGBoost"},
+        )
+        for model in models.values():
+            self.assertEqual(model.predict(features[:5]).shape, (5,))
+            self.assertEqual(model.predict_proba(features[:5]).shape, (5, 2))
+
+
+class ModelComparisonPlotTests(unittest.TestCase):
+    def test_plot_model_comparison_saves_chart_from_precomputed_metrics(self):
+        metrics = pd.DataFrame(
+            {
+                "Model": ["Logistic Regression", "XGBoost"],
+                "Accuracy": [0.61, 0.63],
+                "Macro F1": [0.59, 0.62],
+            }
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            output_path = Path(directory) / "comparison.png"
+            plot_model_comparison(metrics, output_path)
+
+            self.assertTrue(output_path.is_file())
+            self.assertGreater(output_path.stat().st_size, 0)
+
+    def test_plot_model_comparison_rejects_scores_outside_zero_to_one(self):
+        metrics = pd.DataFrame({"Model": ["XGBoost"], "Accuracy": [1.1]})
+
+        with self.assertRaisesRegex(ValueError, "between 0 and 1"):
+            plot_model_comparison(metrics, Path("unused.png"))
+
+    def test_plot_model_comparison_rejects_missing_model_column(self):
+        metrics = pd.DataFrame({"Accuracy": [0.63]})
+
+        with self.assertRaisesRegex(ValueError, "'Model' column"):
+            plot_model_comparison(metrics, Path("unused.png"))
+
+
+if __name__ == "__main__":
+    unittest.main()
