@@ -1,34 +1,39 @@
 # Gold price direction prediction
 
-## Model training
+## Run the full pipeline
 
-`models.py` provides Logistic Regression, Logistic Regression with PCA, and
-XGBoost. Pass the training split into the models:
-
-```python
-from models import fit_models
-
-models = fit_models(X_train, y_train)
-predictions = {name: model.predict(X_test) for name, model in models.items()}
-probabilities = {
-    name: model.predict_proba(X_test)[:, 1]
-    for name, model in models.items()
-}
-```
-
-`plot_model_comparison.py` plots metrics produced by the evaluation code; it
-does not calculate evaluation scores. The CSV should have a `Model` column and
-one or more numeric metric columns with values from 0 to 1:
+Install the dependencies and run the pipeline from the repository root:
 
 ```bash
-python plot_model_comparison.py --metrics results/model_metrics.csv
+python -m pip install -r requirements.txt
+python main.py
 ```
 
-Install Python dependencies with `python -m pip install -r requirements.txt`.
-On macOS, XGBoost also requires the OpenMP runtime (`brew install libomp`).
+These commands use the Python interpreter selected in your terminal. In VS
+Code, choose your system Python with **Python: Select Interpreter** if you
+don't want to use a virtual environment. Check the active interpreter with
+`python -c "import sys; print(sys.executable)"`.
 
-Run the model and plotting tests with:
+`main.py` runs feature engineering, trains and evaluates Logistic Regression,
+Logistic Regression with PCA, and XGBoost using a chronological 80/20
+train/test split, then saves the metrics and comparison chart in `results/`.
+It also saves side-by-side confusion matrices for the same held-out test data
+as `results/confusion_matrices.png`.
+Feature engineering downloads S&P 500 data from Yahoo Finance, so an internet
+connection is required.
+The XGBoost `scale_pos_weight=2` setting ranked best for F1 in a limited
+three-fold chronological search on the current dataset; it is not guaranteed
+to be globally optimal.
+
+To run only the model and plotting tests:
 
 ```bash
 python -m unittest discover -s tests
+```
+
+`plot_model_comparison.py` can also be run separately with a precomputed
+metrics CSV:
+
+```bash
+python plot_model_comparison.py --metrics results/model_metrics.csv
 ```
