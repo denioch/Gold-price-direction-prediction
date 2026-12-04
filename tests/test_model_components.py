@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 from sklearn.datasets import make_classification
 
-from models import fit_models, train_and_evaluate_models
+from evaluate import run as run_evaluation, select_features
+from models import fit_models
 from plot_model_comparison import plot_confusion_matrices, plot_model_comparison
 
 
@@ -29,34 +30,54 @@ class ModelTrainingTests(unittest.TestCase):
             self.assertEqual(model.predict(features[:5]).shape, (5,))
             self.assertEqual(model.predict_proba(features[:5]).shape, (5, 2))
 
-    def test_train_and_evaluate_models_uses_numeric_features_and_returns_metrics(self):
+    def test_select_features_rejects_non_binary_target(self):
+        data = pd.DataFrame(
+            {
+                "Date": ["2020-01-01"],
+                "Price": [1.0],
+                "Open": [1.0],
+                "High": [1.0],
+                "Low": [1.0],
+                "Target": [1.5],
+            }
+        )
+
+        with self.assertRaisesRegex(ValueError, "binary"):
+            select_features(data)
+
+    def test_evaluation_run_saves_holdout_cv_and_plot_outputs(self):
         features, labels = make_classification(
-            n_samples=120,
+            n_samples=150,
             n_features=6,
             n_informative=4,
             random_state=12,
         )
-        data = pd.DataFrame(features, columns=[f"feature_{i}" for i in range(6)])
+        data = pd.DataFrame(
+            features,
+            columns=["Price", "Open", "High", "Low", "feature_4", "feature_5"],
+        )
         data["Date"] = pd.date_range("2020-01-01", periods=len(data))
         data["Target"] = labels
 
-        metrics, confusion_matrices = train_and_evaluate_models(data)
+        with tempfile.TemporaryDirectory() as directory:
+            results_dir = Path(directory)
+            run_evaluation(data, results_dir, folds=2)
 
-        self.assertEqual(len(metrics), 3)
-        self.assertEqual(
-            set(metrics.columns),
-            {"Model", "Accuracy", "Precision", "Recall", "F1"},
-        )
-        self.assertTrue(metrics.iloc[:, 1:].apply(
-            lambda column: column.between(0, 1).all()
-        ).all())
-        self.assertEqual(
-            set(confusion_matrices),
-            {"Logistic Regression", "Logistic Regression + PCA", "XGBoost"},
-        )
-        for matrix in confusion_matrices.values():
-            self.assertEqual(matrix.shape, (2, 2))
-            self.assertEqual(matrix.sum(), 24)
+            holdout = pd.read_csv(results_dir / "model_metrics.csv")
+            cv_summary = pd.read_csv(results_dir / "cv_metrics.csv")
+            self.assertEqual(len(holdout), 5)
+            self.assertIn("Balanced Accuracy", holdout.columns)
+            self.assertIn("ROC AUC", holdout.columns)
+            self.assertEqual(set(holdout["Model"]), set(cv_summary["Model"]))
+            for output_name in (
+                "model_comparison.png",
+                "confusion_matrices.png",
+                "roc_curves.png",
+                "model_selection.txt",
+            ):
+                output_path = results_dir / output_name
+                self.assertTrue(output_path.is_file())
+                self.assertGreater(output_path.stat().st_size, 0)
 
 
 class ModelComparisonPlotTests(unittest.TestCase):
